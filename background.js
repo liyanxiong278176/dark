@@ -44,10 +44,10 @@ async function syncRegistrationNow() {
     const { masterEnabled, auto } = await readState();
     const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [SCRIPT_ID] });
 
-    if (!masterEnabled) {
-      if (existing.length > 0) await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
-      return;
-    }
+    // 整份先撤再登记：updateContentScripts 对“省略的字段”是否恢复默认值，各版本行为不够确定，
+    // 而排除名单一旦残留，重新检测就再也救不回那个站点。
+    if (existing.length > 0) await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
+    if (!masterEnabled) return;
 
     const definition = {
       id: SCRIPT_ID,
@@ -60,11 +60,7 @@ async function syncRegistrationNow() {
     const excludeMatches = buildMatchPatterns(Object.keys(auto));
     if (excludeMatches.length > 0) definition.excludeMatches = excludeMatches;
 
-    if (existing.length > 0) {
-      await chrome.scripting.updateContentScripts([definition]);
-    } else {
-      await chrome.scripting.registerContentScripts([definition]);
-    }
+    await chrome.scripting.registerContentScripts([definition]);
   } catch (error) {
     console.warn('[dark] 同步注册表失败', error);
   }

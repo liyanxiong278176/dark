@@ -61,6 +61,8 @@ test('buildMatchPatterns 同时覆盖带 www 与不带 www', () => {
     '*://www.mail.example.com/*',
   ]);
   assert.deepEqual(buildMatchPatterns(['example.com', 'example.com']), ['*://example.com/*', '*://www.example.com/*']);
+  assert.deepEqual(buildMatchPatterns(['localhost']), ['*://localhost/*']);
+  assert.deepEqual(buildMatchPatterns(['127.0.0.1']), ['*://127.0.0.1/*']);
   assert.deepEqual(buildMatchPatterns([]), []);
   assert.deepEqual(buildMatchPatterns(), []);
   assert.deepEqual(buildMatchPatterns([null, '']), []);

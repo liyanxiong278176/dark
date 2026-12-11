@@ -32,13 +32,16 @@ export function darkeningState({ masterEnabled, site, auto }) {
   return { site: site ?? null, mode: 'on', reason: 'applied' };
 }
 
-/** 把一批 Site 变成 content script 的匹配模式；每个 Site 同时覆盖带 www 与不带 www。 */
+const IPV4 = /^\d{1,3}(?:\.\d{1,3}){3}$/;
+
+/** 把一批 Site 变成 content script 的匹配模式；域名同时覆盖带 www 与不带 www。 */
 export function buildMatchPatterns(sites) {
   const patterns = [];
   for (const site of sites ?? []) {
     if (typeof site !== 'string' || site === '') continue;
     patterns.push(`*://${site}/*`);
-    patterns.push(`*://www.${site}/*`);
+    // 只有真正的域名才存在 www 变体；给 IP 和 localhost 加 www 只会造出无效模式
+    if (site.includes('.') && !IPV4.test(site)) patterns.push(`*://www.${site}/*`);
   }
   return [...new Set(patterns)];
 }
