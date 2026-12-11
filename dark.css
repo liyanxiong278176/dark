@@ -1,0 +1,22 @@
+/*
+ * 只有 html 上挂了 data-darkext="on" 时这些规则才生效。
+ * 所以“关闭”就是删属性，不需要和别的样式比层级。
+ */
+
+html[data-darkext="on"] {
+  filter: invert(1) hue-rotate(180deg) !important;
+}
+
+/*
+ * 把被替换的元素再翻一次，照片和视频恢复本来颜色。
+ * 不包含内联 svg：它跟着 currentColor 走，已经随正文一起正确反色了。
+ */
+html[data-darkext="on"] img,
+html[data-darkext="on"] video,
+html[data-darkext="on"] picture,
+html[data-darkext="on"] canvas,
+html[data-darkext="on"] iframe,
+html[data-darkext="on"] object,
+html[data-darkext="on"] embed {
+  filter: invert(1) hue-rotate(180deg) !important;
+}
