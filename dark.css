@@ -27,8 +27,10 @@ html[data-darkext="on"] embed {
 /*
  * 内嵌的 frame 里还会再跑一遍同样的反色链，所以这里要把外层整条链都抵消掉，
  * 只剩子 frame 自己那一层，结果才和外层页面一致。
+ * 只对 data-darkext-frame="on" 的 iframe 生效——那是子框架自己喊过话、确实变暗了的；
+ * 没跑起来脚本的框架不抵消，由外层这层反色直接把它带暗。
  */
-html[data-darkext="on"] iframe,
-html[data-darkext="on"] frame {
+html[data-darkext="on"] iframe[data-darkext-frame="on"],
+html[data-darkext="on"] frame[data-darkext-frame="on"] {
   filter: brightness(0.909) contrast(1.1) hue-rotate(180deg) invert(1) !important;
 }

@@ -94,7 +94,7 @@
 
 `img`、`video`、`picture`、`canvas`、`object`、`embed` 只抵消外层那层反色（`invert(1) hue-rotate(180deg)`），照片因此只被抬了约 5% 的黑位，色相不动。`iframe` 里的内容会再跑一遍完整链路，所以 `iframe` 要抵消整条链（`brightness(0.909) contrast(1.1) hue-rotate(180deg) invert(1)`），子层自己再反一次即与外层同色。内联 `svg` 不在名单里——它跟着 `currentColor` 走，已经随正文一起正确反色，再反一次反而会错。
 
-**每一层 frame 各自变暗**：父层的反色会被 `iframe` 上的二次反转抵消，所以内容脚本必须注入所有 frame、每层各自打标记，靠子层自己再反一次才真正变暗；否则整站跑在 iframe 里的应用（学习通这类）会一直保持浅色。**Auto-Skip** 只在顶层文档判定，子 frame 只负责变暗、不上报。
+**每一层 frame 各自变暗，父层只认领确认过的那些**：内容脚本注入所有 frame，每层给自己的 `html` 打标记、各自变暗；子框架同时向父层喊一声（`postMessage`），父层凭 `contentWindow` 认领它、给对应 `iframe` 打 `data-darkext-frame`，CSS **只对这些被认领的 `iframe`** 抵消外层反色。没跑起来脚本的框架不会喊，就不抵消，由外层那层反色直接把它带暗——否则那种框架会保持浅色（学习通云盘的文件列表就是这样白着的）。`about:blank`、`srcdoc` 这类框架另外开了 `matchOriginAsFallback`，能注入就注入，注入不了也有上面这层兜底。**Auto-Skip** 只在顶层文档判定，子 frame 只负责变暗、不上报。
 
 **Auto-Skip 判定**：`DOMContentLoaded` 后读 `body` 的 `background-color`，透明则回退 `html`，仍透明视为浅色。按 WCAG 相对亮度换算，亮度 **< 0.35** 判为深色。判为深色时：删属性、上报后台写 **Auto Rule**、后台重注册，于是该 **Site** 从下一次访问起在注册层面被排除。
 

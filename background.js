@@ -56,6 +56,8 @@ async function syncRegistrationNow() {
       css: [STYLE_FILE],
       runAt: 'document_start',
       allFrames: true,
+      // about:blank / srcdoc 这类没有自己地址的框架也注入，否则它只能靠外层反色兜底
+      matchOriginAsFallback: true,
       persistAcrossSessions: true,
     };
     const excludeMatches = buildMatchPatterns(Object.keys(auto));
@@ -69,10 +71,47 @@ async function syncRegistrationNow() {
 
 // 这两个函数会被序列化注入页面，不能引用外部作用域。
 function markDark() {
+  const FRAME_ATTR = 'data-darkext-frame';
+  const BRIDGE = '__darkextBridge';
   document.documentElement?.setAttribute('data-darkext', 'on');
+
+  if (window.top !== window) {
+    const hello = () => {
+      try {
+        window.parent.postMessage({ type: 'darkext-frame' }, '*');
+      } catch {
+        // 父层已不可达
+      }
+    };
+    hello();
+    setTimeout(hello, 300);
+    setTimeout(hello, 1000);
+    return;
+  }
+
+  // 顶层：认领喊过话的子框架，只有它们才需要抵消外层反色
+  if (window[BRIDGE]) return;
+  window[BRIDGE] = true;
+  window.addEventListener(
+    'message',
+    (event) => {
+      if (event.data?.type !== 'darkext-frame') return;
+      for (const frame of document.querySelectorAll('iframe, frame')) {
+        if (frame.contentWindow === event.source) {
+          frame.setAttribute(FRAME_ATTR, 'on');
+          return;
+        }
+      }
+    },
+    true,
+  );
 }
+
 function unmarkDark() {
   document.documentElement?.removeAttribute('data-darkext');
+  for (const frame of document.querySelectorAll('iframe, frame')) {
+    frame.removeAttribute('data-darkext-frame');
+  }
 }
 
 async function applyToTab(tabId, shouldDarken) {
