@@ -1,242 +1,222 @@
 import {
   normalizeSite,
-  darkeningState,
-  buildMatchPatterns,
-  isDarkPage,
+  pathPrefix,
+  parseColor,
+  relativeLuminance,
+  surfaceVerdict,
+  prepaintState,
+  recordObservation,
+  migrateHints,
+  SETTINGS_VERSION,
 } from './core/rules.js';
 
-const SCRIPT_ID = 'dark';
-const STYLE_FILE = 'dark.css';
-const SETTINGS_VERSION = 1;
 const ON_COLOR = '#1f9d55';
 const OFF_COLOR = '#6b7280';
+const SCRIPT_VERSION_KEY = 'version';
+
+/** 每个标签页上一次的判定，用来要求连续两次一致才写提示。 */
+const lastVerdicts = new Map();
 
 async function readState() {
-  const { masterEnabled = true } = await chrome.storage.sync.get({ masterEnabled: true });
-  const { auto = {} } = await chrome.storage.local.get({ auto: {} });
-  return { masterEnabled, auto };
+  const [{ masterEnabled = true }, { hints = {} }] = await Promise.all([
+    chrome.storage.sync.get({ masterEnabled: true }),
+    chrome.storage.local.get({ hints: {} }),
+  ]);
+  return { masterEnabled, hints };
 }
 
-/** 给 sync 里的设置打一个版本号，键格式将来变了才有迁移的依据。 */
-async function ensureSettingsVersion() {
-  const { version = 0 } = await chrome.storage.sync.get({ version: 0 });
-  if (version !== SETTINGS_VERSION) {
-    await chrome.storage.sync.set({ version: SETTINGS_VERSION });
-  }
+/** v1 的 auto 是一次性迁移，跑完就把版本号写上。 */
+async function ensureMigrated() {
+  const { [SCRIPT_VERSION_KEY]: version = 0 } = await chrome.storage.sync.get({ [SCRIPT_VERSION_KEY]: 0 });
+  if (version >= SETTINGS_VERSION) return;
+
+  const [{ auto = {} }, { hints = {} }] = await Promise.all([
+    chrome.storage.local.get({ auto: {} }),
+    chrome.storage.local.get({ hints: {} }),
+  ]);
+  const migrated = migrateHints({ auto, hints });
+  if (migrated.changed) await chrome.storage.local.set({ hints: migrated.hints });
+  await chrome.storage.local.remove('auto');
+  await chrome.storage.sync.set({ [SCRIPT_VERSION_KEY]: SETTINGS_VERSION });
 }
 
-async function stateFor(url) {
-  const { masterEnabled, auto } = await readState();
-  return darkeningState({ masterEnabled, site: normalizeSite(url ?? ''), auto });
-}
-
-// 安装、启动、开关、判定几乎会同时触发注册，串成一条队列，避免 ID 冲突。
-let syncChain = Promise.resolve();
-
-/** 把 Auto Rule 翻译成浏览器注册表；总开关关闭时整份撤下。 */
-function syncRegistration() {
-  syncChain = syncChain.then(syncRegistrationNow, syncRegistrationNow);
-  return syncChain;
-}
-
-async function syncRegistrationNow() {
+/** 把任意 CSS 颜色转成 sRGB；oklch()、color() 这类交给浏览器自己算。 */
+let colorCanvas = null;
+function toRgba(value) {
+  const parsed = parseColor(value);
+  if (parsed) return parsed;
+  if (typeof value !== 'string' || value.trim() === '') return null;
   try {
-    const { masterEnabled, auto } = await readState();
-    const existing = await chrome.scripting.getRegisteredContentScripts({ ids: [SCRIPT_ID] });
-
-    // 整份先撤再登记：updateContentScripts 对“省略的字段”是否恢复默认值，各版本行为不够确定，
-    // 而排除名单一旦残留，重新检测就再也救不回那个站点。
-    if (existing.length > 0) await chrome.scripting.unregisterContentScripts({ ids: [SCRIPT_ID] });
-    if (!masterEnabled) return;
-
-    const definition = {
-      id: SCRIPT_ID,
-      matches: ['<all_urls>'],
-      js: ['content.js'],
-      css: [STYLE_FILE],
-      runAt: 'document_start',
-      allFrames: true,
-      // about:blank / srcdoc 这类没有自己地址的框架也注入，否则它只能靠外层反色兜底
-      matchOriginAsFallback: true,
-      persistAcrossSessions: true,
-    };
-    const excludeMatches = buildMatchPatterns(Object.keys(auto));
-    if (excludeMatches.length > 0) definition.excludeMatches = excludeMatches;
-
-    await chrome.scripting.registerContentScripts([definition]);
-  } catch (error) {
-    console.warn('[dark] 同步注册表失败', error);
-  }
-}
-
-// 这两个函数会被序列化注入页面，不能引用外部作用域。
-function markDark() {
-  const FRAME_ATTR = 'data-darkext-frame';
-  const BRIDGE = '__darkextBridge';
-  document.documentElement?.setAttribute('data-darkext', 'on');
-
-  if (window.top !== window) {
-    const hello = () => {
-      try {
-        window.parent.postMessage({ type: 'darkext-frame' }, '*');
-      } catch {
-        // 父层已不可达
-      }
-    };
-    hello();
-    setTimeout(hello, 300);
-    setTimeout(hello, 1000);
-    return;
-  }
-
-  // 顶层：认领喊过话的子框架，只有它们才需要抵消外层反色
-  if (window[BRIDGE]) return;
-  window[BRIDGE] = true;
-  window.addEventListener(
-    'message',
-    (event) => {
-      if (event.data?.type !== 'darkext-frame') return;
-      for (const frame of document.querySelectorAll('iframe, frame')) {
-        if (frame.contentWindow === event.source) {
-          frame.setAttribute(FRAME_ATTR, 'on');
-          return;
-        }
-      }
-    },
-    true,
-  );
-}
-
-function unmarkDark() {
-  document.documentElement?.removeAttribute('data-darkext');
-  for (const frame of document.querySelectorAll('iframe, frame')) {
-    frame.removeAttribute('data-darkext-frame');
-  }
-}
-
-async function applyToTab(tabId, shouldDarken) {
-  try {
-    if (shouldDarken) {
-      await chrome.scripting.insertCSS({ target: { tabId, allFrames: true }, files: [STYLE_FILE] });
-      await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: markDark });
-    } else {
-      await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: unmarkDark });
-      await chrome.scripting.removeCSS({ target: { tabId, allFrames: true }, files: [STYLE_FILE] });
-    }
+    colorCanvas ??= new OffscreenCanvas(1, 1);
+    const context = colorCanvas.getContext('2d', { willReadFrequently: true });
+    if (!context) return null;
+    context.clearRect(0, 0, 1, 1);
+    context.fillStyle = '#010203';
+    context.fillStyle = value;
+    if (context.fillStyle === '#010203' && value.trim().toLowerCase() !== '#010203') return null;
+    context.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data;
+    return { r, g, b, a: a / 255 };
   } catch {
-    // chrome://、扩展页、商店页等不可注入的页面，忽略
+    return null;
   }
 }
 
-async function updateBadge(tabId, state) {
-  const text = state.mode === 'on' ? 'ON' : state.reason === 'master-off' ? 'OFF' : '';
+async function updateBadge(tabId, { mode, reason }) {
+  const text = mode === 'off' ? (reason === 'master-off' ? 'OFF' : '') : 'ON';
   try {
     await chrome.action.setBadgeText({ tabId, text });
     if (text !== '') {
-      await chrome.action.setBadgeBackgroundColor({
-        tabId,
-        color: state.mode === 'on' ? ON_COLOR : OFF_COLOR,
-      });
+      await chrome.action.setBadgeBackgroundColor({ tabId, color: mode === 'on' ? ON_COLOR : OFF_COLOR });
     }
   } catch {
     // 标签页已关闭
   }
 }
 
-/** 遍历已打开的标签页，把当前状态补上去。 */
-async function refreshOpenTabs({ applyStyles }) {
-  const { masterEnabled, auto } = await readState();
+async function refreshTab(tabId, url) {
+  const { masterEnabled, hints } = await readState();
+  const state = prepaintState({
+    masterEnabled,
+    site: normalizeSite(url ?? ''),
+    path: pathPrefix(url ?? ''),
+    hints,
+  });
+  await updateBadge(tabId, state);
+}
+
+async function refreshOpenTabs() {
   const tabs = await chrome.tabs.query({});
-  for (const tab of tabs) {
-    if (typeof tab.id !== 'number') continue;
-    const state = darkeningState({ masterEnabled, site: normalizeSite(tab.url ?? ''), auto });
-    await updateBadge(tab.id, state);
-    if (applyStyles) await applyToTab(tab.id, state.mode === 'on');
-  }
+  const { masterEnabled, hints } = await readState();
+  await Promise.all(
+    tabs
+      .filter((tab) => typeof tab.id === 'number')
+      .map((tab) =>
+        updateBadge(
+          tab.id,
+          prepaintState({
+            masterEnabled,
+            site: normalizeSite(tab.url ?? ''),
+            path: pathPrefix(tab.url ?? ''),
+            hints,
+          }),
+        ),
+      ),
+  );
 }
 
-async function bootstrap() {
-  await syncRegistration();
-  await refreshOpenTabs({ applyStyles: false });
-}
+async function handleJudge(message, sender) {
+  const { masterEnabled, hints } = await readState();
+  if (!masterEnabled) return { verdict: null, confidence: 'low', reason: 'master-off' };
 
-async function handleDetect({ href, body, html, colorScheme, samples }, sender) {
-  const site = normalizeSite(href ?? '');
-  if (!site) return { dark: false };
-  if (!isDarkPage({ body, html, colorScheme, samples })) return { dark: false };
+  const href = message.href || sender.tab?.url || '';
+  const site = normalizeSite(href);
+  const path = pathPrefix(href);
 
-  const { auto = {} } = await chrome.storage.local.get({ auto: {} });
-  if (!Object.prototype.hasOwnProperty.call(auto, site)) {
-    await chrome.storage.local.set({ auto: { ...auto, [site]: true } });
-    await syncRegistration();
-  }
-  if (sender.tab?.id != null) {
-    await updateBadge(sender.tab.id, darkeningState({ masterEnabled: true, site, auto: { [site]: true } }));
-  }
-  return { dark: true };
-}
+  const luminances = (message.colors ?? [])
+    .map(toRgba)
+    .filter(Boolean)
+    .map(relativeLuminance);
+  const textColor = toRgba(message.textColor);
+  const verdict = surfaceVerdict({
+    luminances,
+    textLuminance: textColor ? relativeLuminance(textColor) : null,
+    colorScheme: message.colorScheme ?? '',
+    metaColorScheme: message.metaColorScheme ?? '',
+    markers: message.markers ?? [],
+  });
 
-async function handleRedetect({ tabId, href }) {
-  const site = normalizeSite(href ?? '');
-  if (site) {
-    const { auto = {} } = await chrome.storage.local.get({ auto: {} });
-    if (Object.prototype.hasOwnProperty.call(auto, site)) {
-      const next = { ...auto };
-      delete next[site];
-      await chrome.storage.local.set({ auto: next });
+  // 只认连续两次一致的明确结论，避免把加载遮罩、全屏弹窗写成站点结论。
+  if (site && verdict.confidence === 'high') {
+    const tabId = sender.tab?.id ?? -1;
+    const previous = lastVerdicts.get(tabId);
+    if (previous && previous.href === href && previous.mode === verdict.mode) {
+      const observed = recordObservation({ hints, site, path, mode: verdict.mode });
+      if (observed.changed) await chrome.storage.local.set({ hints: observed.hints });
     }
-    await syncRegistration();
+    lastVerdicts.set(tabId, { href, mode: verdict.mode });
+    if (lastVerdicts.size > 200) lastVerdicts.delete(lastVerdicts.keys().next().value);
   }
-  if (typeof tabId === 'number') await chrome.tabs.reload(tabId);
+
+  return { verdict: verdict.mode, confidence: verdict.confidence, reason: verdict.reason };
+}
+
+async function handleForget({ href }) {
+  const site = normalizeSite(href ?? '');
+  if (!site) return { ok: false };
+
+  const { hints } = await readState();
+  if (!hints[site]) return { ok: true, changed: false };
+
+  const next = { ...hints };
+  delete next[site];
+  await chrome.storage.local.set({ hints: next });
+  return { ok: true, changed: true };
+}
+
+function handleBadge(message, sender) {
+  if (typeof sender.tab?.id !== 'number') return { ok: false };
+  const state =
+    message.verdict === 'master-off'
+      ? { mode: 'off', reason: 'master-off' }
+      : message.verdict === 'dark'
+        ? { mode: 'off', reason: 'hint-dark' }
+        : { mode: 'on', reason: 'applied' };
+  void updateBadge(sender.tab.id, state);
   return { ok: true };
 }
 
+ensureMigrated().catch(() => {});
+
 chrome.runtime.onInstalled.addListener(() => {
-  void (async () => {
-    await ensureSettingsVersion();
-    await bootstrap();
-  })();
+  ensureMigrated().catch(() => {});
 });
 
 chrome.runtime.onStartup.addListener(() => {
-  void bootstrap();
+  ensureMigrated().catch(() => {});
 });
 
 chrome.tabs.onActivated.addListener(async ({ tabId }) => {
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   if (!tab) return;
-  await updateBadge(tabId, await stateFor(tab.url));
+  await refreshTab(tabId, tab.url);
 });
 
 chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
   if (!info.url && info.status !== 'complete') return;
-  await updateBadge(tabId, await stateFor(tab.url));
+  await refreshTab(tabId, tab.url);
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => {
+  lastVerdicts.delete(tabId);
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
   if (area === 'sync' && changes.masterEnabled) {
-    void (async () => {
-      await syncRegistration();
-      await refreshOpenTabs({ applyStyles: true });
-    })();
+    void refreshOpenTabs().catch(() => {});
   }
-  if (area === 'local' && changes.auto) {
-    void refreshOpenTabs({ applyStyles: false });
+  if (area === 'local' && changes.hints) {
+    void refreshOpenTabs().catch(() => {});
   }
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-  if (message?.type === 'detect') {
-    handleDetect(message, sender)
+  if (message?.type === 'judge') {
+    handleJudge(message, sender)
       .then(sendResponse)
-      .catch(() => sendResponse({ dark: false }));
+      .catch(() => sendResponse({ verdict: null, confidence: 'low', reason: 'error' }));
     return true;
   }
-  if (message?.type === 'redetect') {
-    handleRedetect(message)
+  if (message?.type === 'forget') {
+    handleForget(message)
       .then(sendResponse)
       .catch(() => sendResponse({ ok: false }));
     return true;
+  }
+  if (message?.type === 'badge') {
+    handleBadge(message, sender);
+    sendResponse({ ok: true });
+    return false;
   }
   return false;
 });

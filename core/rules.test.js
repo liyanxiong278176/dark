@@ -3,14 +3,16 @@ import assert from 'node:assert/strict';
 
 import {
   normalizeSite,
-  darkeningState,
-  buildMatchPatterns,
+  pathPrefix,
   parseColor,
   relativeLuminance,
-  isDarkBackground,
-  isDarkPage,
-  resolveBackground,
+  surfaceVerdict,
+  prepaintState,
+  recordObservation,
+  migrateHints,
   DARK_LUMINANCE_THRESHOLD,
+  LIGHT_LUMINANCE_THRESHOLD,
+  SURFACE_MAJORITY,
 } from './rules.js';
 
 test('normalizeSite 归一化', async (t) => {
@@ -37,37 +39,22 @@ test('normalizeSite 归一化', async (t) => {
   }
 });
 
-test('darkeningState 只有总开关与自动判定两个输入', async (t) => {
-  const auto = { 'news.example.com': true };
+test('pathPrefix 取路径第一段', async (t) => {
   const cases = [
-    ['总开关关闭时压过一切', { masterEnabled: false, site: 'news.example.com', auto }, { site: 'news.example.com', mode: 'off', reason: 'master-off' }],
-    ['命中的自动判定关闭', { masterEnabled: true, site: 'news.example.com', auto }, { site: 'news.example.com', mode: 'off', reason: 'auto-dark' }],
-    ['未命中的站点正常变暗', { masterEnabled: true, site: 'example.com', auto }, { site: 'example.com', mode: 'on', reason: 'applied' }],
-    ['无缓存时正常变暗', { masterEnabled: true, site: 'example.com', auto: {} }, { site: 'example.com', mode: 'on', reason: 'applied' }],
-    ['拿不到 Site 时仍按总开关走', { masterEnabled: true, site: null, auto }, { site: null, mode: 'on', reason: 'applied' }],
-    ['总开关关闭时没有 Site 也不变暗', { masterEnabled: false, site: null, auto }, { site: null, mode: 'off', reason: 'master-off' }],
+    ['https://modelscope.cn/', '/'],
+    ['https://modelscope.cn/models/Qwen/Qwen3-8B', '/models'],
+    ['https://modelscope.cn/docs?from=home', '/docs'],
+    ['https://i.chaoxing.com/base?ws=1&t=1', '/base'],
+    ['http://localhost:5173/a/b', '/a'],
+    ['file:///C:/index.html', null],
+    ['', null],
+    [null, null],
   ];
-  for (const [name, input, expected] of cases) {
-    await t.test(name, () => {
-      assert.deepEqual(darkeningState(input), expected);
+  for (const [input, expected] of cases) {
+    await t.test(String(input), () => {
+      assert.equal(pathPrefix(input), expected);
     });
   }
-});
-
-test('buildMatchPatterns 同时覆盖带 www 与不带 www', () => {
-  assert.deepEqual(buildMatchPatterns(['example.com']), ['*://example.com/*', '*://www.example.com/*']);
-  assert.deepEqual(buildMatchPatterns(['example.com', 'mail.example.com']), [
-    '*://example.com/*',
-    '*://www.example.com/*',
-    '*://mail.example.com/*',
-    '*://www.mail.example.com/*',
-  ]);
-  assert.deepEqual(buildMatchPatterns(['example.com', 'example.com']), ['*://example.com/*', '*://www.example.com/*']);
-  assert.deepEqual(buildMatchPatterns(['localhost']), ['*://localhost/*']);
-  assert.deepEqual(buildMatchPatterns(['127.0.0.1']), ['*://127.0.0.1/*']);
-  assert.deepEqual(buildMatchPatterns([]), []);
-  assert.deepEqual(buildMatchPatterns(), []);
-  assert.deepEqual(buildMatchPatterns([null, '']), []);
 });
 
 test('parseColor 解析常见写法', async (t) => {
@@ -101,59 +88,168 @@ test('relativeLuminance 端点正确', () => {
   assert.ok(Math.abs(relativeLuminance({ r: 128, g: 128, b: 128 }) - 0.2159) < 0.001);
 });
 
-test('isDarkBackground 阈值与回退', async (t) => {
-  const cases = [
-    ['纯白背景算浅色', 'rgb(255, 255, 255)', null, false],
-    ['纯黑背景算深色', 'rgb(0, 0, 0)', null, true],
-    ['深灰算深色', '#121212', null, true],
-    ['浅灰算浅色', '#f5f5f5', null, false],
-    ['中灰 153 仍算深色', 'rgb(153, 153, 153)', null, true],
-    ['中灰 170 已算浅色', 'rgb(170, 170, 170)', null, false],
-    ['body 透明回退到深色 html', 'rgba(0, 0, 0, 0)', '#121212', true],
-    ['body 透明回退到白色 html', 'rgba(0, 0, 0, 0)', 'rgb(255, 255, 255)', false],
-    ['全透明视为浅色', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', false],
-    ['拿不到颜色视为浅色', null, null, false],
-    ['非法颜色视为浅色', 'not-a-color', null, false],
-  ];
-  for (const [name, body, html, expected] of cases) {
-    await t.test(name, () => {
-      assert.equal(isDarkBackground(body, html), expected);
-    });
-  }
-
-  await t.test('阈值本身是 0.35', () => {
-    assert.equal(DARK_LUMINANCE_THRESHOLD, 0.35);
-  });
+test('阈值与多数线是设计里写下的数', () => {
+  assert.equal(DARK_LUMINANCE_THRESHOLD, 0.35);
+  assert.equal(LIGHT_LUMINANCE_THRESHOLD, 0.6);
+  assert.equal(SURFACE_MAJORITY, 0.6);
 });
 
-test('resolveBackground 依次尝试 body、html、可见元素采样', async (t) => {
+test('surfaceVerdict 用多数表面裁定', async (t) => {
+  const dark = Array(12).fill(0.01);
+  const light = Array(12).fill(1);
   const cases = [
-    ['body 不透明就用 body', 'rgb(0, 0, 0)', '#ffffff', [], { r: 0, g: 0, b: 0, a: 1 }],
-    ['body 透明用 html', 'rgba(0, 0, 0, 0)', '#121212', [], { r: 18, g: 18, b: 18, a: 1 }],
-    ['前两者都透明才用采样', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', ['#1a1a1a'], { r: 26, g: 26, b: 26, a: 1 }],
-    ['全透明返回 null', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', [], null],
-  ];
-  for (const [name, body, html, samples, expected] of cases) {
-    await t.test(name, () => {
-      assert.deepEqual(resolveBackground(body, html, samples), expected);
-    });
-  }
-});
-
-test('isDarkPage 认 color-scheme 与可见元素底色', async (t) => {
-  const cases = [
-    ['深色站声明 color-scheme: dark 就算深色', { body: 'rgba(0, 0, 0, 0)', html: 'rgba(0, 0, 0, 0)', colorScheme: 'dark' }, true],
-    ['color-scheme 带空格也认', { body: null, html: null, colorScheme: ' dark ' }, true],
-    ['light dark 双选不算深色', { body: 'rgb(255, 255, 255)', html: null, colorScheme: 'light dark' }, false],
-    ['浅色站 color-scheme: light 不算深色', { body: 'rgb(255, 255, 255)', html: null, colorScheme: 'light' }, false],
-    ['全透明但采样到深色容器算深色', { body: 'rgba(0, 0, 0, 0)', html: 'rgba(0, 0, 0, 0)', colorScheme: 'normal', samples: ['rgb(13, 13, 13)'] }, true],
-    ['全透明且采样到浅色容器算浅色', { body: 'rgba(0, 0, 0, 0)', html: 'rgba(0, 0, 0, 0)', colorScheme: 'normal', samples: ['rgb(250, 250, 250)'] }, false],
-    ['采样为透明则继续找下一个', { body: null, html: null, samples: ['rgba(0, 0, 0, 0)', '#000000'] }, true],
-    ['什么都没有算浅色', {}, false],
+    ['整屏深色判深色', { luminances: dark }, { mode: 'dark', confidence: 'high', reason: 'surface-dark' }],
+    [
+      '白底上一条深导航仍判浅色',
+      { luminances: [0.01, ...Array(11).fill(1)] },
+      { mode: 'light', confidence: 'high', reason: 'surface-light' },
+    ],
+    [
+      '深色页中间一张白卡片仍判深色',
+      { luminances: [1, ...Array(11).fill(0.01)] },
+      { mode: 'dark', confidence: 'high', reason: 'surface-dark' },
+    ],
+    [
+      '灰区用浅色正文判深色',
+      { luminances: [...Array(6).fill(0.5), ...Array(6).fill(0.45)], textLuminance: 0.9 },
+      { mode: 'dark', confidence: 'low', reason: 'polarity-dark' },
+    ],
+    [
+      '灰区用深色正文判浅色',
+      { luminances: [...Array(6).fill(0.5), ...Array(6).fill(0.45)], textLuminance: 0.05 },
+      { mode: 'light', confidence: 'low', reason: 'polarity-light' },
+    ],
+    ['没有采样时认 color-scheme', { colorScheme: 'dark' }, { mode: 'dark', confidence: 'low', reason: 'declaration-dark' }],
+    ['meta 声明也算', { metaColorScheme: 'dark' }, { mode: 'dark', confidence: 'low', reason: 'declaration-dark' }],
+    ['light dark 双选不算深色', { colorScheme: 'light dark' }, { mode: 'light', confidence: 'low', reason: 'default-light' }],
+    ['主题标记算深色', { markers: ['class-dark'] }, { mode: 'dark', confidence: 'low', reason: 'declaration-dark' }],
+    ['完全没有证据时默认变暗', {}, { mode: 'light', confidence: 'low', reason: 'default-light' }],
   ];
   for (const [name, input, expected] of cases) {
     await t.test(name, () => {
-      assert.equal(isDarkPage(input), expected);
+      assert.deepEqual(surfaceVerdict(input), expected);
     });
   }
+
+  await t.test('非法亮度被忽略', () => {
+    assert.deepEqual(surfaceVerdict({ luminances: [null, undefined, NaN, 0.01, 0.01] }), {
+      mode: 'light',
+      confidence: 'low',
+      reason: 'default-light',
+    });
+  });
+
+  await t.test('有效采样不足四个时不算多数', () => {
+    assert.deepEqual(surfaceVerdict({ luminances: [0.01, 0.01, 0.01] }), {
+      mode: 'light',
+      confidence: 'low',
+      reason: 'default-light',
+    });
+  });
+
+  await t.test('四个深色采样就够多数线', () => {
+    assert.deepEqual(surfaceVerdict({ luminances: [0.01, 0.01, 0.01, 0.01] }), {
+      mode: 'dark',
+      confidence: 'high',
+      reason: 'surface-dark',
+    });
+  });
+});
+
+test('prepaintState 只决定首帧', async (t) => {
+  const hints = {
+    'modelscope.cn': { mode: 'light', exceptions: { '/models': 'dark' } },
+    'github.com': { mode: 'dark', exceptions: {} },
+  };
+  const cases = [
+    ['总开关关闭压过一切', { masterEnabled: false, site: 'github.com', path: '/', hints }, { site: 'github.com', path: '/', mode: 'off', reason: 'master-off' }],
+    ['站点提示深色则跳过', { masterEnabled: true, site: 'github.com', path: '/', hints }, { site: 'github.com', path: '/', mode: 'off', reason: 'hint-dark' }],
+    ['站点提示浅色则变暗', { masterEnabled: true, site: 'modelscope.cn', path: '/', hints }, { site: 'modelscope.cn', path: '/', mode: 'on', reason: 'hint-light' }],
+    ['路径例外压过站点提示', { masterEnabled: true, site: 'modelscope.cn', path: '/models', hints }, { site: 'modelscope.cn', path: '/models', mode: 'off', reason: 'path-exception' }],
+    ['没有记录时默认变暗', { masterEnabled: true, site: 'example.com', path: '/', hints }, { site: 'example.com', path: '/', mode: 'on', reason: 'default' }],
+    ['拿不到站点也不炸', { masterEnabled: true, site: null, path: null, hints }, { site: null, path: null, mode: 'on', reason: 'default' }],
+  ];
+  for (const [name, input, expected] of cases) {
+    await t.test(name, () => {
+      assert.deepEqual(prepaintState(input), expected);
+    });
+  }
+});
+
+test('recordObservation 学习提示与路径例外', async (t) => {
+  await t.test('第一次观察写入站点提示', () => {
+    assert.deepEqual(recordObservation({ hints: {}, site: 'a.com', path: '/', mode: 'dark' }), {
+      hints: { 'a.com': { mode: 'dark', exceptions: {} } },
+      changed: true,
+    });
+  });
+
+  await t.test('与提示一致时不写', () => {
+    const hints = { 'a.com': { mode: 'dark', exceptions: {} } };
+    assert.deepEqual(recordObservation({ hints, site: 'a.com', path: '/', mode: 'dark' }), { hints, changed: false });
+  });
+
+  await t.test('与提示相反时写路径例外', () => {
+    const hints = { 'a.com': { mode: 'light', exceptions: {} } };
+    assert.deepEqual(recordObservation({ hints, site: 'a.com', path: '/models', mode: 'dark' }), {
+      hints: { 'a.com': { mode: 'light', exceptions: { '/models': 'dark' } } },
+      changed: true,
+    });
+  });
+
+  await t.test('同一条例外重复出现不写', () => {
+    const hints = { 'a.com': { mode: 'light', exceptions: { '/models': 'dark' } } };
+    assert.deepEqual(recordObservation({ hints, site: 'a.com', path: '/models', mode: 'dark' }), { hints, changed: false });
+  });
+
+  await t.test('提示重新一致时删掉过期例外', () => {
+    const hints = { 'a.com': { mode: 'dark', exceptions: { '/models': 'light' } } };
+    assert.deepEqual(recordObservation({ hints, site: 'a.com', path: '/models', mode: 'dark' }), {
+      hints: { 'a.com': { mode: 'dark', exceptions: {} } },
+      changed: true,
+    });
+  });
+
+  await t.test('三条同向例外把站点提示翻过来', () => {
+    const hints = { 'a.com': { mode: 'light', exceptions: { '/models': 'dark', '/docs': 'dark' } } };
+    assert.deepEqual(recordObservation({ hints, site: 'a.com', path: '/studios', mode: 'dark' }), {
+      hints: { 'a.com': { mode: 'dark', exceptions: {} } },
+      changed: true,
+    });
+  });
+
+  await t.test('方向不一致的例外不翻', () => {
+    const hints = { 'a.com': { mode: 'light', exceptions: { '/models': 'dark', '/docs': 'light' } } };
+    const result = recordObservation({ hints, site: 'a.com', path: '/studios', mode: 'dark' });
+    assert.equal(result.hints['a.com'].mode, 'light');
+    assert.deepEqual(result.hints['a.com'].exceptions, { '/models': 'dark', '/docs': 'light', '/studios': 'dark' });
+  });
+
+  await t.test('拿不到站点或非法模式时不动', () => {
+    const hints = {};
+    assert.deepEqual(recordObservation({ hints, site: null, path: '/', mode: 'dark' }), { hints, changed: false });
+    assert.deepEqual(recordObservation({ hints, site: 'a.com', path: '/', mode: 'weird' }), { hints, changed: false });
+  });
+});
+
+test('migrateHints 把 v1 的 auto 转成提示', async (t) => {
+  await t.test('auto 转成深色提示', () => {
+    assert.deepEqual(migrateHints({ auto: { 'a.com': true }, hints: {} }), {
+      hints: { 'a.com': { mode: 'dark', exceptions: {} } },
+      changed: true,
+    });
+  });
+
+  await t.test('已有提示不被覆盖', () => {
+    const hints = { 'a.com': { mode: 'light', exceptions: {} } };
+    assert.deepEqual(migrateHints({ auto: { 'a.com': true }, hints }), { hints, changed: false });
+  });
+
+  await t.test('空 auto 不动', () => {
+    assert.deepEqual(migrateHints({ auto: {}, hints: {} }), { hints: {}, changed: false });
+  });
+
+  await t.test('缺参数也不炸', () => {
+    assert.deepEqual(migrateHints(), { hints: {}, changed: false });
+  });
 });

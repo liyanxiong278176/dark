@@ -9,12 +9,16 @@
 _Avoid_: 域名, domain, origin, 网站
 
 **Master Switch**:
-扩展唯一的开关。关闭时任何 **Site** 都不施加暗化，注册表整份撤下。
+扩展唯一的开关。关闭时任何 **Site** 都不施加暗化。
 _Avoid_: 全局开关（仅文案可用）, global toggle
 
-**Auto Rule**:
-**Auto-Skip** 对某个 **Site** 得出的"它本身就是深色"这一结论，仅存本机，用来在下次访问时提前把它排除。**Site** 身上唯一会留下的状态就是它。
-_Avoid_: 缓存, cache, 白名单
+**Dark Hint**:
+对某个 **Site** 上次观察到的明暗结论，只用来决定首帧要不要先跳过；它不构成判决，下一次取证可以推翻它。
+_Avoid_: Auto Rule, 缓存, cache, 白名单
+
+**Path Exception**:
+**Dark Hint** 与某条路径的实测相反时，单独为该路径记下的结论。路径按第一段取，只影响预判。
+_Avoid_: 站点例外, 名单
 
 ## 暗化手段
 
@@ -26,14 +30,24 @@ _Avoid_: 深色主题, dark theme, night mode
 在 **Inversion Filter** 覆盖范围内，对图片、视频、iframe、canvas 再套一次同样的滤镜，抵消反色、恢复本来颜色。
 _Avoid_: 图片修复, image fix
 
+## 判定
+
 **Auto-Skip**:
-页面加载早期取证据（`color-scheme`、`body`/`html` 底色、视口采样到的容器底色）、判断该 **Site** 本身是否为深色的探测。判定为深色时不施加 **Inversion Filter**，并写入 **Auto Rule**。
+在每个文档里判断它本身是不是深色，并据此决定是否施加 **Inversion Filter**；结论可以被后续证据推翻。
 _Avoid_: 识别, detection, dark check
+
+**Surface**:
+页面在视口里实际涂上的底色。`html` / `body` 透明时由更深的可见容器决定，按采样点占多数取。
+_Avoid_: 背景色, background
+
+**Polarity**:
+**Surface** 与正文色的明暗关系：深底浅字，或浅底深字。用来给 **Surface** 的判定作旁证。
+_Avoid_: 对比度, contrast
 
 ## 加载时序
 
 **Pre-registration**:
-后台在安装、启动与 **Auto Rule** 变化时，把"哪些 **Site** 注入哪份样式"提前登记进浏览器的动作。它让 **Inversion Filter** 在首帧之前就位。
+让 **Inversion Filter** 在首帧之前就位的那一步。
 _Avoid_: 动态注入, dynamic injection
 
 **Flash**:

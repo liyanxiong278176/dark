@@ -1,14 +1,24 @@
 {
   "manifest_version": 3,
   "name": "Dark",
-  "version": "1.0.0",
-  "description": "把浅色网页变暗，本身就是深色的站点自动跳过。只有一个开关。",
-  "permissions": ["storage", "scripting"],
+  "version": "2.0.0",
+  "description": "把浅色网页变暗，本身就是深色的页面自动跳过。只有一个开关，按每个页面自己判定。",
+  "permissions": ["storage"],
   "host_permissions": ["<all_urls>"],
   "background": {
     "service_worker": "background.js",
     "type": "module"
   },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "css": ["dark.css"],
+      "run_at": "document_start",
+      "all_frames": true,
+      "match_origin_as_fallback": true
+    }
+  ],
   "action": {
     "default_title": "Dark",
     "default_popup": "popup/popup.html",

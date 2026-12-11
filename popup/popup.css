@@ -113,11 +113,17 @@ h1 {
   color: #5fcf8a;
 }
 
-.status[data-reason="auto-dark"] {
+.status[data-reason="dark-page"],
+.status[data-reason="hint-dark"] {
   color: #c8b273;
 }
 
-.status[data-reason="master-off"] {
+.status[data-reason="path-exception"] {
+  color: #8fb4ff;
+}
+
+.status[data-reason="master-off"],
+.status[data-reason="unsupported"] {
   color: #9aa2ae;
 }
 
