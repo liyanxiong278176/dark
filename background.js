@@ -7,6 +7,7 @@ import {
 
 const SCRIPT_ID = 'dark';
 const STYLE_FILE = 'dark.css';
+const SETTINGS_VERSION = 1;
 const ON_COLOR = '#1f9d55';
 const OFF_COLOR = '#6b7280';
 
@@ -14,6 +15,14 @@ async function readState() {
   const { masterEnabled = true } = await chrome.storage.sync.get({ masterEnabled: true });
   const { auto = {} } = await chrome.storage.local.get({ auto: {} });
   return { masterEnabled, auto };
+}
+
+/** 给 sync 里的设置打一个版本号，键格式将来变了才有迁移的依据。 */
+async function ensureSettingsVersion() {
+  const { version = 0 } = await chrome.storage.sync.get({ version: 0 });
+  if (version !== SETTINGS_VERSION) {
+    await chrome.storage.sync.set({ version: SETTINGS_VERSION });
+  }
 }
 
 async function stateFor(url) {
@@ -147,7 +156,10 @@ async function handleRedetect({ tabId, href }) {
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  void bootstrap();
+  void (async () => {
+    await ensureSettingsVersion();
+    await bootstrap();
+  })();
 });
 
 chrome.runtime.onStartup.addListener(() => {
