@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <title>Dark</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header>
+        <h1>Dark</h1>
+        <p id="site" class="site"></p>
+      </header>
+
+      <label class="row" for="master">
+        <span class="row-label">深色模式</span>
+        <span class="switch">
+          <input id="master" type="checkbox" />
+          <span class="track" aria-hidden="true"></span>
+        </span>
+      </label>
+
+      <p id="status" class="status"></p>
+
+      <button id="redetect" type="button" class="link">重新检测本页</button>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>
