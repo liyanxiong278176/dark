@@ -2,17 +2,17 @@
  * 只有 html 上挂了 data-darkext="on" 时这些规则才生效。
  * 所以“关闭”就是删属性，不需要和别的样式比层级。
  *
- * 反色之后再加 contrast + brightness，把纯黑抬到 #333、纯白压到接近 #fff，
- * 观感对齐浏览器自带的深色主题（深灰底、亮字），而不是死黑。
+ * 反色之后再加一层“斜率 1、只抬高黑位”的对比/亮度：
+ * 纯白翻过来的纯黑被抬到 #0D 左右，和 GitHub 深色主题的底色（#0d1117）一致，
+ * 其余明暗关系原样保留，所以文字和图片不会被压灰。
  */
 html[data-darkext="on"] {
-  filter: invert(1) hue-rotate(180deg) contrast(0.667) brightness(1.2) !important;
+  filter: invert(1) hue-rotate(180deg) contrast(0.909) brightness(1.1) !important;
 }
 
 /*
  * 照片、视频这类内容不该被反色，只把外层那层反色抵消掉，颜色就能还原。
- * 抵消之后它们仍然要跟着整页做一次压对比 + 提亮，所以会像页面一样略微发灰，
- * 这是为了让图片和页面底色贴合，属于滤镜方案本身的取舍。
+ * 抵消之后它们仍然要跟着整页做一次极轻微的抬黑（≈ #0D），观感与页面一致。
  * 不包含内联 svg：它跟着 currentColor 走，已经随正文一起正确处理了。
  */
 html[data-darkext="on"] img,
@@ -30,5 +30,5 @@ html[data-darkext="on"] embed {
  */
 html[data-darkext="on"] iframe,
 html[data-darkext="on"] frame {
-  filter: brightness(0.833) contrast(1.5) hue-rotate(180deg) invert(1) !important;
+  filter: brightness(0.909) contrast(1.1) hue-rotate(180deg) invert(1) !important;
 }
