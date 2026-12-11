@@ -104,7 +104,7 @@
 
 **权限**：`storage`、`scripting`、`host_permissions: <all_urls>`；不申请 `tabs`、`webNavigation`、`history`，不注册 `commands`。界面只做中文，不接 `_locales`。
 
-**已知取舍**（不补偿，写进 README 的已知限制）：照片里的纯黑会被抬到页面底色 `#0D`；大面积品牌色块（蓝紫导航栏这类）反色后会变成同色系的浅色；`html` 上挂滤镜可能让少数站点的 `position: fixed` 元素错位；原生滚动条颜色不随之改变；`background-image` 无法二次校正；判定错误时没有站点级人工纠正入口。
+**已知取舍**（不补偿，写进 README 的已知限制）：照片里的纯黑会被抬到页面底色 `#0D`；大面积品牌色块（蓝紫导航栏这类）反色后会变成同色系的浅色；`html` 上挂滤镜可能让少数站点的 `position: fixed` 元素错位；原生滚动条颜色不随之改变；`background-image` 无法二次校正；浏览器受保护页面（`edge://`、`chrome://`、扩展商店）不允许任何扩展注入，保持原样；判定错误时没有站点级人工纠正入口。
 
 ## Testing Decisions
 

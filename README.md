@@ -32,6 +32,7 @@
 - 少数站点的 `position: fixed` 元素可能错位，因为根元素上挂了滤镜会改变它们的定位基准。
 - 原生滚动条颜色不随之改变。
 - 用 CSS `background-image` 铺的背景图无法二次校正，会呈现反色。
+- 浏览器受保护页面保持原样：`edge://`、`chrome://`、扩展商店（`microsoftedge.microsoft.com/addons`、`chromewebstore.google.com`）这些地方，浏览器不允许任何扩展注入脚本和样式，改不了。
 
 另外两条来自"只有一个开关"这个决定：
 
