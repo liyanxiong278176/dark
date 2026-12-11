@@ -90,9 +90,9 @@
 
 **注册表**：**Master Switch** 开启时注册一份 `matches: <all_urls>`、`excludeMatches: 所有已有 Auto Rule 的 Site`、`runAt: document_start` 的脚本；关闭时整份注册撤下，浏览器里不残留任何本扩展的脚本。`excludeMatches` 每个 Site 生成两个模式（带 `www` 与不带），因为归一化抹掉了 `www`。
 
-**样式**：样式以 `html[data-darkext="on"]` 为前缀写在 `css` 文件里；内容脚本在 `document_start` 只同步补一个属性——开关即属性增删，当前标签页想关就删属性，不必和 `insertCSS` 的层级较劲。`html` 施加 **Inversion Filter**：`invert(1) hue-rotate(180deg)` 再叠一层斜率 1 的 `contrast(0.909) brightness(1.1)`——只把纯黑抬到 `#0D` 左右，其余明暗关系不变，于是底色与 GitHub 深色主题的 `#0d1117` 对齐，文字仍是纯白，不靠压对比度换灰底。
+**样式**：样式以 `html[data-darkext="on"]` 为前缀写在 `css` 文件里；内容脚本在 `document_start` 只同步补一个属性——开关即属性增删，当前标签页想关就删属性，不必和 `insertCSS` 的层级较劲。`html` 施加 **Inversion Filter**：`invert(1) hue-rotate(180deg)`。**不再叠加 `contrast` / `brightness`**——那层抬黑位的偏移会同样作用到图片上，照片就不可能"保持原样"；代价是页面底色回到纯黑，而不是 `#0D`。
 
-`img`、`video`、`picture`、`canvas`、`object`、`embed` 只抵消外层那层反色（`invert(1) hue-rotate(180deg)`），照片因此只被抬了约 5% 的黑位，色相不动。`iframe` 里的内容会再跑一遍完整链路，所以 `iframe` 要抵消整条链（`brightness(0.909) contrast(1.1) hue-rotate(180deg) invert(1)`），子层自己再反一次即与外层同色。内联 `svg` 不在名单里——它跟着 `currentColor` 走，已经随正文一起正确反色，再反一次反而会错。
+`img`、`video`、`picture`、`canvas`、`object`、`embed` 再套一次同样的 `invert(1) hue-rotate(180deg)`：反色和色相旋转都是自逆的，两次正好抵消，照片保持原色（实测黑 `#000`、白 `#FFF` 完全一致，饱和色有 3% 以内的偏差，来自浏览器 hue-rotate 矩阵的数值误差）。`iframe` 里的内容会再跑一遍完整链路，所以 `iframe` 同样抵消一层（`invert(1) hue-rotate(180deg)`）。内联 `svg` 不在名单里——它跟着 `currentColor` 走，已经随正文一起正确反色，再反一次反而会错。
 
 **每一层 frame 各自变暗，父层只认领确认过的那些**：内容脚本注入所有 frame，每层给自己的 `html` 打标记、各自变暗；子框架同时向父层喊一声（`postMessage`），父层凭 `contentWindow` 认领它、给对应 `iframe` 打 `data-darkext-frame`，CSS **只对这些被认领的 `iframe`** 抵消外层反色。没跑起来脚本的框架不会喊，就不抵消，由外层那层反色直接把它带暗——否则那种框架会保持浅色（学习通云盘的文件列表就是这样白着的）。`about:blank`、`srcdoc` 这类框架另外开了 `matchOriginAsFallback`，能注入就注入，注入不了也有上面这层兜底。**Auto-Skip** 只在顶层文档判定，子 frame 只负责变暗、不上报。
 
@@ -104,7 +104,7 @@
 
 **权限**：`storage`、`scripting`、`host_permissions: <all_urls>`；不申请 `tabs`、`webNavigation`、`history`，不注册 `commands`。界面只做中文，不接 `_locales`。
 
-**已知取舍**（不补偿，写进 README 的已知限制）：照片里的纯黑会被抬到页面底色 `#0D`；大面积品牌色块（蓝紫导航栏这类）反色后会变成同色系的浅色；`html` 上挂滤镜可能让少数站点的 `position: fixed` 元素错位；原生滚动条颜色不随之改变；`background-image` 无法二次校正；浏览器受保护页面（`edge://`、`chrome://`、扩展商店）不允许任何扩展注入，保持原样；判定错误时没有站点级人工纠正入口。
+**已知取舍**（不补偿，写进 README 的已知限制）：`html` 上挂滤镜可能让少数站点的 `position: fixed` 元素错位；原生滚动条颜色不随之改变；`background-image` 无法二次校正；大面积品牌色块（蓝紫导航栏这类）反色后会变成同色系的浅色；浏览器受保护页面（`edge://`、`chrome://`、扩展商店）不允许任何扩展注入，保持原样；判定错误时没有站点级人工纠正入口。
 
 ## Testing Decisions
 

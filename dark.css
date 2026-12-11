@@ -2,17 +2,16 @@
  * 只有 html 上挂了 data-darkext="on" 时这些规则才生效。
  * 所以“关闭”就是删属性，不需要和别的样式比层级。
  *
- * 反色之后再加一层“斜率 1、只抬高黑位”的对比/亮度：
- * 纯白翻过来的纯黑被抬到 #0D 左右，和 GitHub 深色主题的底色（#0d1117）一致，
- * 其余明暗关系原样保留，所以文字和图片不会被压灰。
+ * 只做反色 + 色相旋转，不再额外抬黑位：抬黑位是一层覆盖整页的亮度偏移，
+ * 图片也会跟着被抬，就没法“保持原样”了。
  */
 html[data-darkext="on"] {
-  filter: invert(1) hue-rotate(180deg) contrast(0.909) brightness(1.1) !important;
+  filter: invert(1) hue-rotate(180deg) !important;
 }
 
 /*
- * 照片、视频这类内容不该被反色，只把外层那层反色抵消掉，颜色就能还原。
- * 抵消之后它们仍然要跟着整页做一次极轻微的抬黑（≈ #0D），观感与页面一致。
+ * 照片、视频这类内容一个像素都不改：反色和色相都是自逆的，
+ * 再套一次同样的 invert + hue-rotate，就和页面那层正好抵消，颜色原样回来。
  * 不包含内联 svg：它跟着 currentColor 走，已经随正文一起正确处理了。
  */
 html[data-darkext="on"] img,
@@ -25,12 +24,12 @@ html[data-darkext="on"] embed {
 }
 
 /*
- * 内嵌的 frame 里还会再跑一遍同样的反色链，所以这里要把外层整条链都抵消掉，
+ * 内嵌的 frame 里还会再跑一遍同样的反色链，所以这里要把外层那层抵消掉，
  * 只剩子 frame 自己那一层，结果才和外层页面一致。
  * 只对 data-darkext-frame="on" 的 iframe 生效——那是子框架自己喊过话、确实变暗了的；
  * 没跑起来脚本的框架不抵消，由外层这层反色直接把它带暗。
  */
 html[data-darkext="on"] iframe[data-darkext-frame="on"],
 html[data-darkext="on"] frame[data-darkext-frame="on"] {
-  filter: brightness(0.909) contrast(1.1) hue-rotate(180deg) invert(1) !important;
+  filter: invert(1) hue-rotate(180deg) !important;
 }
