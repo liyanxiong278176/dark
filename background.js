@@ -55,6 +55,7 @@ async function syncRegistrationNow() {
       js: ['content.js'],
       css: [STYLE_FILE],
       runAt: 'document_start',
+      allFrames: true,
       persistAcrossSessions: true,
     };
     const excludeMatches = buildMatchPatterns(Object.keys(auto));
@@ -77,11 +78,11 @@ function unmarkDark() {
 async function applyToTab(tabId, shouldDarken) {
   try {
     if (shouldDarken) {
-      await chrome.scripting.insertCSS({ target: { tabId }, files: [STYLE_FILE] });
-      await chrome.scripting.executeScript({ target: { tabId }, func: markDark });
+      await chrome.scripting.insertCSS({ target: { tabId, allFrames: true }, files: [STYLE_FILE] });
+      await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: markDark });
     } else {
-      await chrome.scripting.executeScript({ target: { tabId }, func: unmarkDark });
-      await chrome.scripting.removeCSS({ target: { tabId }, files: [STYLE_FILE] });
+      await chrome.scripting.executeScript({ target: { tabId, allFrames: true }, func: unmarkDark });
+      await chrome.scripting.removeCSS({ target: { tabId, allFrames: true }, files: [STYLE_FILE] });
     }
   } catch {
     // chrome://、扩展页、商店页等不可注入的页面，忽略

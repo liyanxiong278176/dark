@@ -1,6 +1,6 @@
 /*
  * 在 document_start 抢先打标记，让 dark.css 里的规则在首帧就成立。
- * 跑在 iframe 里会形成二次反色，所以只在顶层文档工作。
+ * 每一层 frame 都要打：父层的反色会被 iframe 上的二次反转抵消，只有子层自己再反一次才变暗。
  */
 const ATTR = 'data-darkext';
 
@@ -20,9 +20,10 @@ function mark() {
   observer.observe(document, { childList: true });
 }
 
-if (window.top === window) {
-  mark();
+mark();
 
+// 只有顶层文档负责判定；子 frame 只负责变暗。
+if (window.top === window) {
   const ready = () =>
     document.readyState === 'loading'
       ? new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))

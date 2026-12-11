@@ -90,7 +90,9 @@
 
 **注册表**：**Master Switch** 开启时注册一份 `matches: <all_urls>`、`excludeMatches: 所有已有 Auto Rule 的 Site`、`runAt: document_start` 的脚本；关闭时整份注册撤下，浏览器里不残留任何本扩展的脚本。`excludeMatches` 每个 Site 生成两个模式（带 `www` 与不带），因为归一化抹掉了 `www`。
 
-**样式**：样式以 `html[data-darkext="on"]` 为前缀写在 `css` 文件里；内容脚本在 `document_start` 只同步补一个属性——开关即属性增删，当前标签页想关就删属性，不必和 `insertCSS` 的层级较劲。`html` 施加 **Inversion Filter**；`img`、`video`、`picture`、`canvas`、`iframe`、`svg` 等媒体元素再套一次同样的变换。
+**样式**：样式以 `html[data-darkext="on"]` 为前缀写在 `css` 文件里；内容脚本在 `document_start` 只同步补一个属性——开关即属性增删，当前标签页想关就删属性，不必和 `insertCSS` 的层级较劲。`html` 施加 **Inversion Filter**；`img`、`video`、`picture`、`canvas`、`iframe` 等被替换的元素再套一次同样的变换。内联 `svg` 不在名单里——它跟着 `currentColor` 走，已经随正文一起正确反色，再反一次反而会错。
+
+**每一层 frame 各自变暗**：父层的反色会被 `iframe` 上的二次反转抵消，所以内容脚本必须注入所有 frame、每层各自打标记，靠子层自己再反一次才真正变暗；否则整站跑在 iframe 里的应用（学习通这类）会一直保持浅色。**Auto-Skip** 只在顶层文档判定，子 frame 只负责变暗、不上报。
 
 **Auto-Skip 判定**：`DOMContentLoaded` 后读 `body` 的 `background-color`，透明则回退 `html`，仍透明视为浅色。按 WCAG 相对亮度换算，亮度 **< 0.35** 判为深色。判为深色时：删属性、上报后台写 **Auto Rule**、后台重注册，于是该 **Site** 从下一次访问起在注册层面被排除。
 
