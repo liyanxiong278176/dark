@@ -115,12 +115,37 @@ function linearize(channel) {
 }
 
 /**
- * 站点本身是不是深色：先看 body 背景，透明则回退 html，都拿不到就算浅色。
+ * 找出页面实际涂上的那层底色：body → html → 可见元素采样，取第一个不透明的。
+ * 有些站（ModelScope 这类）html/body 是 rgba(0,0,0,0)，颜色全画在更深的容器上。
+ */
+export function resolveBackground(bodyColor, htmlColor, samples = []) {
+  const candidates = [parseColor(bodyColor), parseColor(htmlColor)];
+  for (const value of samples ?? []) candidates.push(parseColor(value));
+  for (const color of candidates) {
+    if (color && color.a > 0) return color;
+  }
+  return null;
+}
+
+/**
+ * 站点本身是不是深色。
+ * 先认 color-scheme：页面自己声明 dark（且不是 light dark 这种双选）就是深色，
+ * 这一条覆盖了 html/body 全透明、靠深层容器上色的站。
+ * 再不行就看实际底色，都拿不到就算浅色。
+ */
+export function isDarkPage({ body, html, colorScheme, samples } = {}) {
+  if (typeof colorScheme === 'string' && colorScheme.trim().toLowerCase() === 'dark') return true;
+  const base = resolveBackground(body, html, samples);
+  if (!base) return false;
+  return relativeLuminance(base) < DARK_LUMINANCE_THRESHOLD;
+}
+
+/**
+ * 只看 html/body 底色的旧判定，保留给测试与兼容调用。
  * 入参就是 getComputedStyle(...).backgroundColor 的原始字符串。
  */
 export function isDarkBackground(bodyColor, htmlColor) {
-  const body = parseColor(bodyColor);
-  const base = body && body.a > 0 ? body : parseColor(htmlColor);
-  if (!base || base.a === 0) return false;
+  const base = resolveBackground(bodyColor, htmlColor);
+  if (!base) return false;
   return relativeLuminance(base) < DARK_LUMINANCE_THRESHOLD;
 }

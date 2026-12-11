@@ -76,18 +76,60 @@ if (window.top === window) {
       ? new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }))
       : Promise.resolve();
 
-  ready().then(async () => {
+  /*
+   * 采样当前这一帧真实涂上的颜色：
+   * html/body 常常是透明，颜色画在更深的容器上（ModelScope 就是这样），
+   * 所以在视口里挑几个点，从最上层元素往上找第一个不透明的背景。
+   */
+  const sample = () => {
+    const background = (element) => (element ? getComputedStyle(element).backgroundColor : null);
+    const points = [
+      [window.innerWidth / 2, window.innerHeight / 2],
+      [Math.max(1, window.innerWidth / 2), 8],
+      [window.innerWidth / 2, Math.max(1, window.innerHeight - 8)],
+    ];
+    const samples = [];
+    for (const [x, y] of points) {
+      let element = document.elementFromPoint(x, y);
+      while (element) {
+        const color = background(element);
+        if (color && !/,\s*0\)$/.test(color) && color !== 'transparent') {
+          samples.push(color);
+          break;
+        }
+        element = element.parentElement;
+      }
+    }
+    return {
+      href: location.href,
+      body: background(document.body),
+      html: background(document.documentElement),
+      colorScheme: getComputedStyle(document.documentElement).colorScheme,
+      samples,
+    };
+  };
+
+  const detect = async () => {
     try {
-      const background = (element) => (element ? getComputedStyle(element).backgroundColor : null);
-      const result = await chrome.runtime.sendMessage({
-        type: 'detect',
-        href: location.href,
-        body: background(document.body),
-        html: background(document.documentElement),
-      });
+      const result = await chrome.runtime.sendMessage({ type: 'detect', ...sample() });
       if (result?.dark) document.documentElement?.removeAttribute(ATTR);
     } catch {
       // 后台还没醒或扩展刚更新，下一次加载会重新判断
     }
-  });
+  };
+
+  ready().then(detect);
+
+  /*
+   * 首屏才有的判定拿不到后上色的站（主题在 hydration 之后才生效），
+   * 所以页面加载完成、再等一会儿各复查一次；只要有一次认定深色就撤销反色。
+   */
+  window.addEventListener(
+    'load',
+    () => {
+      void detect();
+      setTimeout(() => void detect(), 1500);
+    },
+    { once: true },
+  );
 }

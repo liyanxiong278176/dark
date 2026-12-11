@@ -8,6 +8,8 @@ import {
   parseColor,
   relativeLuminance,
   isDarkBackground,
+  isDarkPage,
+  resolveBackground,
   DARK_LUMINANCE_THRESHOLD,
 } from './rules.js';
 
@@ -122,4 +124,36 @@ test('isDarkBackground 阈值与回退', async (t) => {
   await t.test('阈值本身是 0.35', () => {
     assert.equal(DARK_LUMINANCE_THRESHOLD, 0.35);
   });
+});
+
+test('resolveBackground 依次尝试 body、html、可见元素采样', async (t) => {
+  const cases = [
+    ['body 不透明就用 body', 'rgb(0, 0, 0)', '#ffffff', [], { r: 0, g: 0, b: 0, a: 1 }],
+    ['body 透明用 html', 'rgba(0, 0, 0, 0)', '#121212', [], { r: 18, g: 18, b: 18, a: 1 }],
+    ['前两者都透明才用采样', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', ['#1a1a1a'], { r: 26, g: 26, b: 26, a: 1 }],
+    ['全透明返回 null', 'rgba(0, 0, 0, 0)', 'rgba(0, 0, 0, 0)', [], null],
+  ];
+  for (const [name, body, html, samples, expected] of cases) {
+    await t.test(name, () => {
+      assert.deepEqual(resolveBackground(body, html, samples), expected);
+    });
+  }
+});
+
+test('isDarkPage 认 color-scheme 与可见元素底色', async (t) => {
+  const cases = [
+    ['深色站声明 color-scheme: dark 就算深色', { body: 'rgba(0, 0, 0, 0)', html: 'rgba(0, 0, 0, 0)', colorScheme: 'dark' }, true],
+    ['color-scheme 带空格也认', { body: null, html: null, colorScheme: ' dark ' }, true],
+    ['light dark 双选不算深色', { body: 'rgb(255, 255, 255)', html: null, colorScheme: 'light dark' }, false],
+    ['浅色站 color-scheme: light 不算深色', { body: 'rgb(255, 255, 255)', html: null, colorScheme: 'light' }, false],
+    ['全透明但采样到深色容器算深色', { body: 'rgba(0, 0, 0, 0)', html: 'rgba(0, 0, 0, 0)', colorScheme: 'normal', samples: ['rgb(13, 13, 13)'] }, true],
+    ['全透明且采样到浅色容器算浅色', { body: 'rgba(0, 0, 0, 0)', html: 'rgba(0, 0, 0, 0)', colorScheme: 'normal', samples: ['rgb(250, 250, 250)'] }, false],
+    ['采样为透明则继续找下一个', { body: null, html: null, samples: ['rgba(0, 0, 0, 0)', '#000000'] }, true],
+    ['什么都没有算浅色', {}, false],
+  ];
+  for (const [name, input, expected] of cases) {
+    await t.test(name, () => {
+      assert.equal(isDarkPage(input), expected);
+    });
+  }
 });

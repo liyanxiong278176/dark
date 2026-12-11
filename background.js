@@ -2,7 +2,7 @@ import {
   normalizeSite,
   darkeningState,
   buildMatchPatterns,
-  isDarkBackground,
+  isDarkPage,
 } from './core/rules.js';
 
 const SCRIPT_ID = 'dark';
@@ -160,10 +160,10 @@ async function bootstrap() {
   await refreshOpenTabs({ applyStyles: false });
 }
 
-async function handleDetect({ href, body, html }, sender) {
+async function handleDetect({ href, body, html, colorScheme, samples }, sender) {
   const site = normalizeSite(href ?? '');
   if (!site) return { dark: false };
-  if (!isDarkBackground(body, html)) return { dark: false };
+  if (!isDarkPage({ body, html, colorScheme, samples })) return { dark: false };
 
   const { auto = {} } = await chrome.storage.local.get({ auto: {} });
   if (!Object.prototype.hasOwnProperty.call(auto, site)) {

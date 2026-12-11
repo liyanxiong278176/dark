@@ -27,7 +27,7 @@ _Avoid_: 深色主题, dark theme, night mode
 _Avoid_: 图片修复, image fix
 
 **Auto-Skip**:
-页面加载早期读取 `body` / `html` 背景亮度、判断该 **Site** 本身是否为深色的探测。判定为深色时不施加 **Inversion Filter**，并写入 **Auto Rule**。
+页面加载早期取证据（`color-scheme`、`body`/`html` 底色、视口采样到的容器底色）、判断该 **Site** 本身是否为深色的探测。判定为深色时不施加 **Inversion Filter**，并写入 **Auto Rule**。
 _Avoid_: 识别, detection, dark check
 
 ## 加载时序
