@@ -22,6 +22,8 @@ let lastHref = location.href;
 let alphaCanvas = null;
 const alphaCache = new Map();
 const claimedFrames = new WeakSet();
+// 同一标签页里每次文档加载都会换一个 id，提示写入要求同一文档连续两次采样。
+const docId = globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2);
 
 function normalizeSite(href) {
   if (typeof href !== 'string' || href.trim() === '') return null;
@@ -218,7 +220,7 @@ async function judge() {
   }
   judging = true;
   try {
-    const result = await chrome.runtime.sendMessage({ type: 'judge', ...collectEvidence() });
+    const result = await chrome.runtime.sendMessage({ type: 'judge', docId, ...collectEvidence() });
     if (result?.reason === 'master-off') {
       masterEnabled = false;
       applyMode('off');

@@ -126,15 +126,16 @@ async function handleJudge(message, sender) {
     markers: message.markers ?? [],
   });
 
-  // 只认连续两次一致的明确结论，避免把加载遮罩、全屏弹窗写成站点结论。
+  // 只认同一文档连续两次一致的明确结论，避免把加载遮罩、全屏弹窗写成站点结论。
   if (site && verdict.confidence === 'high') {
     const tabId = sender.tab?.id ?? -1;
-    const previous = lastVerdicts.get(tabId);
+    const key = message.docId ? `${tabId}:${message.docId}` : tabId;
+    const previous = lastVerdicts.get(key);
     if (previous && previous.href === href && previous.mode === verdict.mode) {
       const observed = recordObservation({ hints, site, path, mode: verdict.mode });
       if (observed.changed) await chrome.storage.local.set({ hints: observed.hints });
     }
-    lastVerdicts.set(tabId, { href, mode: verdict.mode });
+    lastVerdicts.set(key, { href, mode: verdict.mode });
     if (lastVerdicts.size > 200) lastVerdicts.delete(lastVerdicts.keys().next().value);
   }
 
@@ -188,7 +189,10 @@ chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  lastVerdicts.delete(tabId);
+  const prefix = `${tabId}:`;
+  for (const key of lastVerdicts.keys()) {
+    if (key === tabId || (typeof key === 'string' && key.startsWith(prefix))) lastVerdicts.delete(key);
+  }
 });
 
 chrome.storage.onChanged.addListener((changes, area) => {
