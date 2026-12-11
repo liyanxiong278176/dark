@@ -90,7 +90,9 @@
 
 **注册表**：**Master Switch** 开启时注册一份 `matches: <all_urls>`、`excludeMatches: 所有已有 Auto Rule 的 Site`、`runAt: document_start` 的脚本；关闭时整份注册撤下，浏览器里不残留任何本扩展的脚本。`excludeMatches` 每个 Site 生成两个模式（带 `www` 与不带），因为归一化抹掉了 `www`。
 
-**样式**：样式以 `html[data-darkext="on"]` 为前缀写在 `css` 文件里；内容脚本在 `document_start` 只同步补一个属性——开关即属性增删，当前标签页想关就删属性，不必和 `insertCSS` 的层级较劲。`html` 施加 **Inversion Filter**；`img`、`video`、`picture`、`canvas`、`iframe` 等被替换的元素再套一次同样的变换。内联 `svg` 不在名单里——它跟着 `currentColor` 走，已经随正文一起正确反色，再反一次反而会错。
+**样式**：样式以 `html[data-darkext="on"]` 为前缀写在 `css` 文件里；内容脚本在 `document_start` 只同步补一个属性——开关即属性增删，当前标签页想关就删属性，不必和 `insertCSS` 的层级较劲。`html` 施加 **Inversion Filter**：`invert(1) hue-rotate(180deg)` 之后再叠 `contrast(0.667) brightness(1.2)`，把纯黑抬到 `#333`、纯白压到接近 `#fff`，观感对齐浏览器自带的深色主题，而不是死黑。
+
+`img`、`video`、`picture`、`canvas`、`object`、`embed` 只抵消外层那层反色（`invert(1) hue-rotate(180deg)`），于是它们跟页面一样只做一次压对比 + 提亮，色相不被二次旋转。`iframe` 里的内容会再跑一遍完整链路，所以 `iframe` 要抵消整条链（`brightness(0.833) contrast(1.5) hue-rotate(180deg) invert(1)`），子层自己再反一次即与外层同色。内联 `svg` 不在名单里——它跟着 `currentColor` 走，已经随正文一起正确反色，再反一次反而会错。
 
 **每一层 frame 各自变暗**：父层的反色会被 `iframe` 上的二次反转抵消，所以内容脚本必须注入所有 frame、每层各自打标记，靠子层自己再反一次才真正变暗；否则整站跑在 iframe 里的应用（学习通这类）会一直保持浅色。**Auto-Skip** 只在顶层文档判定，子 frame 只负责变暗、不上报。
 
@@ -102,7 +104,7 @@
 
 **权限**：`storage`、`scripting`、`host_permissions: <all_urls>`；不申请 `tabs`、`webNavigation`、`history`，不注册 `commands`。界面只做中文，不接 `_locales`。
 
-**已知取舍**（不补偿，写进 README 的已知限制）：照片的大面积纯色会偏色；`html` 上挂滤镜可能让少数站点的 `position: fixed` 元素错位；原生滚动条颜色不随之改变；`background-image` 无法二次校正；判定错误时没有站点级人工纠正入口。
+**已知取舍**（不补偿，写进 README 的已知限制）：照片里的纯黑会被抬到页面底色 `#333`、整体略发灰，饱和色略提亮；`html` 上挂滤镜可能让少数站点的 `position: fixed` 元素错位；原生滚动条颜色不随之改变；`background-image` 无法二次校正；判定错误时没有站点级人工纠正入口。
 
 ## Testing Decisions
 

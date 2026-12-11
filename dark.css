@@ -1,22 +1,34 @@
 /*
  * 只有 html 上挂了 data-darkext="on" 时这些规则才生效。
  * 所以“关闭”就是删属性，不需要和别的样式比层级。
+ *
+ * 反色之后再加 contrast + brightness，把纯黑抬到 #333、纯白压到接近 #fff，
+ * 观感对齐浏览器自带的深色主题（深灰底、亮字），而不是死黑。
  */
-
 html[data-darkext="on"] {
-  filter: invert(1) hue-rotate(180deg) !important;
+  filter: invert(1) hue-rotate(180deg) contrast(0.667) brightness(1.2) !important;
 }
 
 /*
- * 把被替换的元素再翻一次，照片和视频恢复本来颜色。
- * 不包含内联 svg：它跟着 currentColor 走，已经随正文一起正确反色了。
+ * 照片、视频这类内容不该被反色，只把外层那层反色抵消掉，颜色就能还原。
+ * 抵消之后它们仍然要跟着整页做一次压对比 + 提亮，所以会像页面一样略微发灰，
+ * 这是为了让图片和页面底色贴合，属于滤镜方案本身的取舍。
+ * 不包含内联 svg：它跟着 currentColor 走，已经随正文一起正确处理了。
  */
 html[data-darkext="on"] img,
 html[data-darkext="on"] video,
 html[data-darkext="on"] picture,
 html[data-darkext="on"] canvas,
-html[data-darkext="on"] iframe,
 html[data-darkext="on"] object,
 html[data-darkext="on"] embed {
   filter: invert(1) hue-rotate(180deg) !important;
+}
+
+/*
+ * 内嵌的 frame 里还会再跑一遍同样的反色链，所以这里要把外层整条链都抵消掉，
+ * 只剩子 frame 自己那一层，结果才和外层页面一致。
+ */
+html[data-darkext="on"] iframe,
+html[data-darkext="on"] frame {
+  filter: brightness(0.833) contrast(1.5) hue-rotate(180deg) invert(1) !important;
 }
